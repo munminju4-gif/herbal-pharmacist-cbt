@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>한약사 국가시험 CBT 모의고사</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- 상단 공통 헤더 (홈/결과 화면용) -->
+    <header id="main-header" class="top-header">
+      <div class="header-inner">
+        <div class="brand" id="brand-home" role="button" tabindex="0" aria-label="홈으로 이동">
+          <div class="brand-mark">藥</div>
+          <div class="brand-text">
+            <span class="brand-title">한약사 국가시험 CBT</span>
+            <span class="brand-sub">컴퓨터 기반 모의고사 · 자동 채점 시스템</span>
+          </div>
+        </div>
+        <nav class="header-actions">
+          <button id="btn-open-csv" class="btn btn-primary" type="button">
+            <span class="icon">＋</span> CSV로 모의고사 제작
+          </button>
+          <button id="btn-open-history" class="btn btn-secondary" type="button">
+            응시 기록 <span id="history-count-badge" class="badge-pill">0</span>
+          </button>
+        </nav>
+      </div>
+    </header>
+
+    <!-- 1. 홈 / 모의고사 선택 화면 -->
+    <main id="view-home" class="view active">
+      <section class="hero-banner">
+        <div class="hero-content">
+          <div class="hero-pill">국시원 실전 CBT 환경 · 설치 없는 웹 응시</div>
+          <h1>실제 시험처럼 풀고, 즉시 채점하는<br />한약사 국가시험 CBT 모의고사</h1>
+          <p class="hero-desc">
+            5지선다형 객관식 문제 풀이, 실시간 OMR 마킹, 과목별 자동 채점까지 한 번에 지원합니다.<br />
+            키보드 <strong>1~5번</strong>으로 보기를 선택하고 <strong>스페이스바</strong>로 빠르게 다음 문제로 이동하세요.
+          </p>
+          <div class="shortcut-strip">
+            <div class="shortcut-chip"><kbd>1</kbd>–<kbd>5</kbd> 보기 선택</div>
+            <div class="shortcut-chip"><kbd>Space</kbd> 다음 문제</div>
+            <div class="shortcut-chip"><kbd>←</kbd> <kbd>→</kbd> 문항 이동</div>
+            <div class="shortcut-chip"><kbd>F</kbd> 문제 체크</div>
+          </div>
+        </div>
+        <div class="hero-card">
+          <div class="hero-card-title">CSV 파일로 나만의 모의고사 제작</div>
+          <p class="hero-card-desc">
+            엑셀이나 스프레드시트에서 작성한 CSV 파일을 업로드하면 즉시 CBT 모의고사로 변환됩니다.
+          </p>
+          <div class="hero-card-actions">
+            <button id="btn-hero-csv" class="btn btn-primary btn-full" type="button">
+              CSV 파일 업로드하기
+            </button>
+            <button id="btn-download-sample-csv" class="btn btn-ghost btn-full" type="button">
+              샘플 CSV 양식 다운로드
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="section-block">
+        <div class="section-header">
+          <div>
+            <h2>모의고사 선택</h2>
+            <p class="section-sub">응시할 시험을 선택하면 실제 CBT 시험 화면으로 이동합니다.</p>
+          </div>
+          <div class="filter-tabs" id="exam-filter-tabs">
+            <button class="tab-btn active" data-filter="all" type="button">전체</button>
+            <button class="tab-btn" data-filter="builtin" type="button">기출 모의고사</button>
+            <button class="tab-btn" data-filter="moonyaksa" type="button">문약사 모의고사</button>
+            <button class="tab-btn" data-filter="custom" type="button">CSV 제작 모의고사</button>
+          </div>
+        </div>
+        <div id="exam-list" class="exam-grid"></div>
+      </section>
+    </main>
+
+    <!-- 2. 실전 CBT 시험 화면 -->
+    <main id="view-exam" class="view cbt-view">
+      <header class="cbt-topbar">
+        <div class="cbt-topbar-left">
+          <button id="btn-exit-exam" class="btn btn-ghost btn-sm" type="button">← 나가기</button>
+          <div class="cbt-exam-meta">
+            <span id="cbt-exam-title" class="cbt-title">모의고사 제목</span>
+            <span id="cbt-subject-badge" class="subject-tag">과목명</span>
+          </div>
+        </div>
+        <div class="cbt-topbar-center">
+          <div class="timer-box" id="cbt-timer-box" title="남은 시험 시간">
+            <span class="timer-label">남은 시간</span>
+            <span id="cbt-timer" class="timer-value">20:00</span>
+          </div>
+          <div class="progress-box">
+            <span class="progress-label">응답 현황</span>
+            <span id="cbt-answered-count" class="progress-value">0 / 10</span>
+          </div>
+        </div>
+        <div class="cbt-topbar-right">
+          <div class="font-size-controls" aria-label="글자 크기 조절">
+            <button id="btn-font-normal" class="btn-icon active" type="button" title="보통 글자">가</button>
+            <button id="btn-font-large" class="btn-icon" type="button" title="큰 글자">가+</button>
+          </div>
+          <button id="btn-submit-exam-top" class="btn btn-primary btn-sm" type="button">답안 제출</button>
+        </div>
+      </header>
+
+      <div class="cbt-workspace">
+        <!-- 좌측: 문제 풀이 영역 -->
+        <section class="cbt-question-pane">
+          <div class="question-header">
+            <div class="question-number-group">
+              <span id="q-number" class="q-number">문제 1</span>
+              <span id="q-subject" class="q-subject-pill">본초학</span>
+            </div>
+            <button id="btn-flag-question" class="btn-flag" type="button" title="나중에 다시 볼 문제 표시 (단축키 F)">
+              <span class="flag-icon">⚑</span>
+              <span class="flag-text">다시 보기 체크</span>
+              <kbd>F</kbd>
+            </button>
+          </div>
+
+          <div id="q-stem" class="question-stem"></div>
+
+          <div id="q-choices" class="choices-list" role="radiogroup" aria-label="객관식 보기"></div>
+
+          <div class="cbt-bottom-bar">
+            <div class="nav-buttons">
+              <button id="btn-prev-q" class="btn btn-secondary" type="button">
+                ← 이전 문제
+              </button>
+              <button id="btn-next-q" class="btn btn-primary" type="button">
+                다음 문제 <kbd class="kbd-light">Space</kbd>
+              </button>
+            </div>
+            <div class="keyboard-guide">
+              <span><kbd>1</kbd>–<kbd>5</kbd> 선택</span>
+              <span><kbd>Space</kbd> 다음</span>
+              <span><kbd>←</kbd><kbd>→</kbd> 이동</span>
+              <span><kbd>F</kbd> 체크</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- 우측: OMR 답안 표기란 -->
+        <aside class="cbt-omr-pane" aria-label="OMR 답안 표기란">
+          <div class="omr-header">
+            <h3>OMR 답안 표기란</h3>
+            <span id="omr-remaining" class="omr-remaining">미응답 10문항</span>
+          </div>
+          <div class="omr-legend">
+            <span><i class="dot dot-current"></i>현재</span>
+            <span><i class="dot dot-answered"></i>표기</span>
+            <span><i class="dot dot-flagged"></i>체크</span>
+            <span><i class="dot dot-empty"></i>미표기</span>
+          </div>
+          <div id="omr-grid" class="omr-grid"></div>
+          <div class="omr-footer">
+            <button id="btn-submit-exam-omr" class="btn btn-primary btn-full" type="button">
+              최종 답안 제출 및 채점
+            </button>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <!-- 3. 자동 채점 및 결과 화면 -->
+    <main id="view-result" class="view">
+      <section class="result-summary-card">
+        <div class="result-top">
+          <div>
+            <div id="result-status-badge" class="result-badge pass">합격 기준 충족</div>
+            <h2 id="result-exam-title">모의고사 결과</h2>
+            <p id="result-meta-info" class="result-meta"></p>
+          </div>
+          <div class="result-score-box">
+            <div class="score-main">
+              <span id="result-score">80</span>
+              <span class="score-unit">점</span>
+            </div>
+            <div id="result-ratio" class="score-sub">8 / 10 정답</div>
+          </div>
+        </div>
+
+        <div class="result-stats-grid">
+          <div class="stat-card">
+            <span class="stat-label">정답 문항</span>
+            <strong id="stat-correct" class="stat-value text-success">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">오답 문항</span>
+            <strong id="stat-wrong" class="stat-value text-danger">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">미응답</span>
+            <strong id="stat-unanswered" class="stat-value text-muted">0</strong>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">소요 시간</span>
+            <strong id="stat-duration" class="stat-value">00:00</strong>
+          </div>
+        </div>
+
+        <div id="subject-breakdown" class="subject-breakdown"></div>
+
+        <div class="result-actions">
+          <button id="btn-retry-wrong" class="btn btn-primary" type="button">오답만 다시 풀기</button>
+          <button id="btn-retry-all" class="btn btn-secondary" type="button">전체 다시 풀기</button>
+          <button id="btn-result-home" class="btn btn-ghost" type="button">모의고사 목록으로</button>
+        </div>
+
+        <div class="result-export-bar">
+          <span class="export-label">Anki용 CSV 내보내기 (Front · Back 2열 구성)</span>
+          <div class="export-buttons">
+            <button id="btn-export-wrong-csv" class="btn btn-secondary btn-sm" type="button">오답 CSV 다운로드</button>
+            <button id="btn-export-flagged-csv" class="btn btn-secondary btn-sm" type="button">체크한 문항 CSV 다운로드</button>
+            <button id="btn-export-both-csv" class="btn btn-secondary btn-sm" type="button">오답 + 체크 CSV 다운로드</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="section-block">
+        <div class="section-header">
+          <div>
+            <h3>문항별 채점 결과 및 해설</h3>
+            <p class="section-sub">제출한 답안과 정답을 비교해 오답을 복습할 수 있습니다.</p>
+          </div>
+          <div class="filter-tabs" id="review-filter-tabs">
+            <button class="tab-btn active" data-review="all" type="button">전체</button>
+            <button class="tab-btn" data-review="wrong" type="button">오답/미응답</button>
+            <button class="tab-btn" data-review="correct" type="button">정답</button>
+            <button class="tab-btn" data-review="flagged" type="button">체크한 문항</button>
+          </div>
+        </div>
+        <div id="review-list" class="review-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 모달: CSV 모의고사 자동 제작 -->
+  <div id="modal-csv" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-csv-title">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3 id="modal-csv-title">CSV 파일로 모의고사 자동 제작</h3>
+        <button class="modal-close" data-close-modal="modal-csv" type="button" aria-label="닫기">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="csv-format-info">
+          <div class="csv-format-head">
+            <strong>지원하는 CSV 열(헤더) 구성</strong>
+            <button id="btn-modal-sample-csv" class="btn btn-ghost btn-sm" type="button">샘플 CSV 다운로드</button>
+          </div>
+          <code>문제, 정답</code> (문제 안에 ①~⑤ 포함) 또는 <code>과목, 문제, 보기1, 보기2, 보기3, 보기4, 보기5, 정답, 해설</code>
+          <p class="csv-hint">
+            * 두 가지 CSV 양식을 모두 자동 인식합니다. <strong>정답</strong>은 <code>1</code>~<code>5</code> 숫자(또는 <code>①</code>~<code>⑤</code>)로 입력하며, UTF-8 및 엑셀 한글(EUC-KR) CSV를 모두 지원합니다.
+          </p>
+        </div>
+
+        <div id="csv-dropzone" class="dropzone" tabindex="0">
+          <input id="csv-file-input" type="file" accept=".csv,text/csv" hidden />
+          <div class="dropzone-icon">📄</div>
+          <div class="dropzone-title">CSV 파일을 이곳에 끌어다 놓거나 클릭해서 선택하세요</div>
+          <div id="csv-file-name" class="dropzone-sub">최대 수백 문항까지 한 번에 자동 생성됩니다.</div>
+        </div>
+
+        <div class="form-grid">
+          <label class="form-field">
+            <span>모의고사 제목</span>
+            <input id="csv-exam-title" type="text" placeholder="예: 2026 제1회 한약사 기출 변형 모의고사" />
+          </label>
+          <label class="form-field">
+            <span>제한 시간 (분)</span>
+            <input id="csv-exam-minutes" type="number" min="1" max="300" value="30" />
+          </label>
+          <label class="form-field">
+            <span>합격 기준 점수 (점)</span>
+            <input id="csv-exam-pass-score" type="number" min="1" max="100" value="60" />
+          </label>
+        </div>
+
+        <div id="csv-feedback" class="csv-feedback hidden"></div>
+        <div id="csv-preview-wrap" class="csv-preview-wrap hidden">
+          <div class="preview-header">
+            <strong id="csv-preview-title">미리보기</strong>
+            <span class="preview-sub">상위 5문항 표시</span>
+          </div>
+          <div id="csv-preview-list" class="preview-list"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-ghost" data-close-modal="modal-csv" type="button">취소</button>
+        <button id="btn-csv-save-only" class="btn btn-secondary" type="button" disabled>목록에 저장</button>
+        <button id="btn-csv-save-start" class="btn btn-primary" type="button" disabled>생성 후 바로 응시</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달: 답안 제출 확인 -->
+  <div id="modal-submit" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-submit-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="modal-submit-title">답안을 제출하시겠습니까?</h3>
+        <button class="modal-close" data-close-modal="modal-submit" type="button" aria-label="닫기">×</button>
+      </div>
+      <div class="modal-body">
+        <p id="submit-summary-text" class="submit-summary-text"></p>
+        <div id="submit-warning-box" class="warning-box hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-secondary" data-close-modal="modal-submit" type="button">계속 풀기</button>
+        <button id="btn-confirm-submit" class="btn btn-primary" type="button">제출하고 채점하기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 모달: 응시 기록 -->
+  <div id="modal-history" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-history-title">
+    <div class="modal-card modal-md">
+      <div class="modal-header">
+        <h3 id="modal-history-title">최근 모의고사 응시 기록</h3>
+        <button class="modal-close" data-close-modal="modal-history" type="button" aria-label="닫기">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="history-list" class="history-list"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="btn-clear-history" class="btn btn-ghost text-danger" type="button">기록 전체 삭제</button>
+        <button class="btn btn-primary" data-close-modal="modal-history" type="button">닫기</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 토스트 알림 -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <script src="sample-exams.js"></script>
+  <script src="moonyaksa-exams.js"></script>
+  <script src="csv-parser.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
