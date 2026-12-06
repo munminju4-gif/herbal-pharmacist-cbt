@@ -223,6 +223,7 @@
       currentIndex: 0,
       answers: {}, // { [questionId]: 1..5 }
       flags: new Set(),
+      eliminated: {}, // { [questionId]: Set<number> }
       totalSeconds: (exam.timeLimitMinutes || 20) * 60,
       remainingSeconds: (exam.timeLimitMinutes || 20) * 60,
       startedAt: Date.now()
@@ -331,20 +332,31 @@
         });
       }
     } else {
+      const elimSet = s.eliminated[q.id];
       choicesEl.innerHTML = q.choices
         .map((choiceText, idx) => {
           const num = idx + 1;
           const isSelected = selected === num;
+          const isEliminated = Boolean(elimSet && elimSet.has(num));
+          const cls = [
+            "choice-item",
+            isSelected ? "selected" : "",
+            isEliminated ? "eliminated" : ""
+          ]
+            .filter(Boolean)
+            .join(" ");
           return `
             <button
               type="button"
-              class="choice-item ${isSelected ? "selected" : ""}"
+              class="${cls}"
               data-choice="${num}"
               role="radio"
               aria-checked="${isSelected ? "true" : "false"}"
+              title="좌클릭: 정답 선택 · 우클릭: 틀린 보기 지우기"
             >
               <span class="choice-num">${num}</span>
               <span class="choice-text">${escapeHtml(choiceText)}</span>
+              ${isEliminated ? `<span class="choice-elim-tag">✕ 제외</span>` : ""}
             </button>
           `;
         })
@@ -401,7 +413,33 @@
     if (!s || choiceNum < 1 || choiceNum > 5) return;
     const q = s.exam.questions[s.currentIndex];
     if (q.type === "short" || !q.choices || q.choices.length === 0) return;
+    if (s.eliminated[q.id]) {
+      s.eliminated[q.id].delete(choiceNum);
+    }
     s.answers[q.id] = choiceNum;
+    renderCurrentQuestion();
+    renderOmr();
+    updateExamCounters();
+  }
+
+  function toggleEliminateChoice(choiceNum) {
+    const s = state.session;
+    if (!s || choiceNum < 1 || choiceNum > 5) return;
+    const q = s.exam.questions[s.currentIndex];
+    if (q.type === "short" || !q.choices || q.choices.length === 0) return;
+
+    if (!s.eliminated[q.id]) {
+      s.eliminated[q.id] = new Set();
+    }
+    const set = s.eliminated[q.id];
+    if (set.has(choiceNum)) {
+      set.delete(choiceNum);
+    } else {
+      set.add(choiceNum);
+      if (s.answers[q.id] === choiceNum) {
+        delete s.answers[q.id];
+      }
+    }
     renderCurrentQuestion();
     renderOmr();
     updateExamCounters();
@@ -1143,12 +1181,19 @@
       }
     });
 
-    // CBT 보기 선택
+    // CBT 보기 선택 (좌클릭) 및 틀린 보기 지우기 (우클릭)
     $("q-choices").addEventListener("click", (e) => {
       const btn = e.target.closest(".choice-item");
       if (!btn) return;
       selectChoice(Number(btn.dataset.choice));
       btn.blur(); // 이후 Spacebar가 버튼을 재클릭하지 않도록 포커스 해제
+    });
+    $("q-choices").addEventListener("contextmenu", (e) => {
+      const btn = e.target.closest(".choice-item");
+      if (!btn) return;
+      e.preventDefault();
+      toggleEliminateChoice(Number(btn.dataset.choice));
+      btn.blur();
     });
 
     // CBT OMR 이동
