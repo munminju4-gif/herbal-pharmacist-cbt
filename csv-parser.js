@@ -140,13 +140,13 @@
 
     const map = {
       subject: findIdx(["과목", "영역", "subject", "category"]),
-      question: findIdx(["문제", "문항", "질문", "question", "stem"]),
+      question: findIdx(["문제", "문항", "질문", "question", "stem", "front"]),
       c1: findIdx(["보기1", "선지1", "선택지1", "choice1", "option1", "1번", "①"]),
       c2: findIdx(["보기2", "선지2", "선택지2", "choice2", "option2", "2번", "②"]),
       c3: findIdx(["보기3", "선지3", "선택지3", "choice3", "option3", "3번", "③"]),
       c4: findIdx(["보기4", "선지4", "선택지4", "choice4", "option4", "4번", "④"]),
       c5: findIdx(["보기5", "선지5", "선택지5", "choice5", "option5", "5번", "⑤"]),
-      answer: findIdx(["정답", "답", "answer", "correct"]),
+      answer: findIdx(["정답", "답", "answer", "correct", "back"]),
       explanation: findIdx(["해설", "풀이", "설명", "explanation", "note"])
     };
 
