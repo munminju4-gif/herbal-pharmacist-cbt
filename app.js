@@ -1,6 +1,6 @@
 (function () {
   // ★ 1단계에서 발급받은 Google Apps Script 웹 앱 URL을 아래에 붙여넣으세요.
-  const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbw-zFY1Ebs4h7KNHSlKEgk0PS6FMHnhXFYdRFRN5Odt-NJe7VuNB4GOSKZ9fppYbIYx/exec";
+  const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbwbkFOmq_vJQNbuyDtmj0gR8zm8qelHBZVjmc-wAJBYFfpdGNW3X0RMECifBPCtZm8T/exec";
 
   const STORAGE_KEYS = {
     CUSTOM_EXAMS: "herbal_cbt_custom_exams_v1",
