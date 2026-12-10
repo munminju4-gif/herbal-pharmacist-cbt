@@ -8,7 +8,7 @@
 </head>
 <body>
   <div id="app">
-    <!-- 상단 공통 헤더 (홈/결과 화면용) -->
+    <!-- 상단 공통 헤더 (홈/결과/관리자 화면용) -->
     <header id="main-header" class="top-header">
       <div class="header-inner">
         <div class="brand" id="brand-home" role="button" tabindex="0" aria-label="홈으로 이동">
@@ -19,11 +19,21 @@
           </div>
         </div>
         <nav class="header-actions">
+          <div id="user-profile-pill" class="user-pill hidden">
+            <span id="user-display-name">홍길동 (20230001)</span>
+            <button id="btn-logout" class="btn-link-sm" type="button">변경</button>
+          </div>
+          <button id="btn-open-login" class="btn btn-secondary" type="button">
+            응시자 로그인
+          </button>
           <button id="btn-open-csv" class="btn btn-primary" type="button">
             <span class="icon">＋</span> CSV로 모의고사 제작
           </button>
           <button id="btn-open-history" class="btn btn-secondary" type="button">
-            응시 기록 <span id="history-count-badge" class="badge-pill">0</span>
+            내 응시 기록 <span id="history-count-badge" class="badge-pill">0</span>
+          </button>
+          <button id="btn-open-admin" class="btn btn-ghost" type="button">
+            관리자 통계
           </button>
         </nav>
       </div>
@@ -67,7 +77,7 @@
         <div class="section-header">
           <div>
             <h2>모의고사 선택</h2>
-            <p class="section-sub">응시할 시험을 선택하면 실제 CBT 시험 화면으로 이동합니다.</p>
+            <p class="section-sub">응시자 로그인 후 시험을 선택하면 성적이 자동 집계됩니다.</p>
           </div>
           <div class="filter-tabs" id="exam-filter-tabs">
             <button class="tab-btn active" data-filter="all" type="button">전체</button>
@@ -110,7 +120,6 @@
       </header>
 
       <div class="cbt-workspace">
-        <!-- 좌측: 문제 풀이 영역 -->
         <section class="cbt-question-pane">
           <div class="question-header">
             <div class="question-number-group">
@@ -125,14 +134,11 @@
           </div>
 
           <div id="q-stem" class="question-stem"></div>
-
           <div id="q-choices" class="choices-list" role="radiogroup" aria-label="객관식 보기"></div>
 
           <div class="cbt-bottom-bar">
             <div class="nav-buttons">
-              <button id="btn-prev-q" class="btn btn-secondary" type="button">
-                ← 이전 문제
-              </button>
+              <button id="btn-prev-q" class="btn btn-secondary" type="button">← 이전 문제</button>
               <button id="btn-next-q" class="btn btn-primary" type="button">
                 다음 문제 <kbd class="kbd-light">Space</kbd>
               </button>
@@ -147,7 +153,6 @@
           </div>
         </section>
 
-        <!-- 우측: OMR 답안 표기란 -->
         <aside class="cbt-omr-pane" aria-label="OMR 답안 표기란">
           <div class="omr-header">
             <h3>OMR 답안 표기란</h3>
@@ -177,6 +182,7 @@
             <div id="result-status-badge" class="result-badge pass">합격 기준 충족</div>
             <h2 id="result-exam-title">모의고사 결과</h2>
             <p id="result-meta-info" class="result-meta"></p>
+            <p id="result-sync-status" class="sync-status-text"></p>
           </div>
           <div class="result-score-box">
             <div class="score-main">
@@ -240,6 +246,123 @@
         <div id="review-list" class="review-list"></div>
       </section>
     </main>
+
+    <!-- 4. 관리자 통계 대시보드 화면 -->
+    <main id="view-admin" class="view">
+      <div class="section-header">
+        <div>
+          <h2>관리자 응시 통계 대시보드</h2>
+          <p class="section-sub">응시자별 성적 현황, 평균 점수, 모의고사별 문항 오답률을 실시간으로 분석합니다.</p>
+        </div>
+        <div class="header-actions">
+          <select id="admin-exam-filter" class="admin-select">
+            <option value="all">전체 모의고사 통합</option>
+          </select>
+          <button id="btn-admin-refresh" class="btn btn-secondary btn-sm" type="button">새로고침</button>
+          <button id="btn-admin-export-csv" class="btn btn-primary btn-sm" type="button">전체 결과 CSV 내보내기</button>
+        </div>
+      </div>
+
+      <div class="result-stats-grid">
+        <div class="stat-card">
+          <span class="stat-label">총 응시 건수</span>
+          <strong id="admin-stat-count" class="stat-value">0건</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">전체 평균 점수</span>
+          <strong id="admin-stat-avg" class="stat-value text-primary">0.0점</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">최고 / 최저 점수</span>
+          <strong id="admin-stat-minmax" class="stat-value">- / -</strong>
+        </div>
+        <div class="stat-card">
+          <span class="stat-label">합격률 (기준 충족)</span>
+          <strong id="admin-stat-passrate" class="stat-value text-success">0%</strong>
+        </div>
+      </div>
+
+      <section class="admin-card">
+        <div class="admin-card-head">
+          <h3>문항별 오답률 분석 (오답률 높은 순)</h3>
+          <span class="section-sub">특정 모의고사를 선택하면 해당 시험의 문항별 오답률을 정확히 볼 수 있습니다.</span>
+        </div>
+        <div id="admin-wrong-rate-list" class="wrong-rate-list"></div>
+      </section>
+
+      <section class="admin-card">
+        <div class="admin-card-head">
+          <h3>응시자 성적 명단</h3>
+        </div>
+        <div class="table-wrap">
+          <table class="admin-table">
+            <thead>
+              <tr>
+                <th>응시일시</th>
+                <th>이름</th>
+                <th>학번/아이디</th>
+                <th>모의고사</th>
+                <th>점수</th>
+                <th>정답/전체</th>
+                <th>결과</th>
+              </tr>
+            </thead>
+            <tbody id="admin-records-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- 모달: 응시자 로그인 -->
+  <div id="modal-login" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-login-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="modal-login-title">응시자 로그인</h3>
+        <button class="modal-close" data-close-modal="modal-login" type="button" aria-label="닫기">×</button>
+      </div>
+      <form id="login-form" class="modal-body">
+        <p class="submit-summary-text">
+          성적 집계 및 오답률 분석을 위해 응시자 정보를 입력해 주세요.
+        </p>
+        <label class="form-field">
+          <span>이름</span>
+          <input id="login-user-name" type="text" placeholder="예: 홍길동" required />
+        </label>
+        <label class="form-field">
+          <span>학번 또는 아이디 (동명이인 구분용)</span>
+          <input id="login-user-id" type="text" placeholder="예: 20231234 또는 전화번호 뒷자리" required />
+        </label>
+        <div class="modal-footer" style="padding: 12px 0 0; border-top: none;">
+          <button class="btn btn-ghost" data-close-modal="modal-login" type="button">취소</button>
+          <button class="btn btn-primary" type="submit">로그인 완료</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 모달: 관리자 인증 -->
+  <div id="modal-admin-auth" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-admin-auth-title">
+    <div class="modal-card modal-sm">
+      <div class="modal-header">
+        <h3 id="modal-admin-auth-title">관리자 인증</h3>
+        <button class="modal-close" data-close-modal="modal-admin-auth" type="button" aria-label="닫기">×</button>
+      </div>
+      <form id="admin-auth-form" class="modal-body">
+        <p class="submit-summary-text">
+          전체 응시자 성적 및 문항별 오답률 통계를 조회하려면 관리자 비밀번호를 입력하세요.
+        </p>
+        <label class="form-field">
+          <span>관리자 비밀번호</span>
+          <input id="admin-password-input" type="password" placeholder="비밀번호 입력" required />
+        </label>
+        <div id="admin-auth-error" class="csv-feedback error hidden"></div>
+        <div class="modal-footer" style="padding: 12px 0 0; border-top: none;">
+          <button class="btn btn-ghost" data-close-modal="modal-admin-auth" type="button">취소</button>
+          <button id="btn-admin-auth-submit" class="btn btn-primary" type="submit">통계 조회</button>
+        </div>
+      </form>
+    </div>
   </div>
 
   <!-- 모달: CSV 모의고사 자동 제작 -->
@@ -322,7 +445,7 @@
   <div id="modal-history" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modal-history-title">
     <div class="modal-card modal-md">
       <div class="modal-header">
-        <h3 id="modal-history-title">최근 모의고사 응시 기록</h3>
+        <h3 id="modal-history-title">내 모의고사 응시 기록</h3>
         <button class="modal-close" data-close-modal="modal-history" type="button" aria-label="닫기">×</button>
       </div>
       <div class="modal-body">

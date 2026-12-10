@@ -1,30 +1,43 @@
 (function () {
+  // ★ 1단계에서 발급받은 Google Apps Script 웹 앱 URL을 아래에 붙여넣으세요.
+  const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbw-zFY1Ebs4h7KNHSlKEgk0PS6FMHnhXFYdRFRN5Odt-NJe7VuNB4GOSKZ9fppYbIYx/exec";
+
   const STORAGE_KEYS = {
     CUSTOM_EXAMS: "herbal_cbt_custom_exams_v1",
-    HISTORY: "herbal_cbt_history_v1"
+    HISTORY: "herbal_cbt_history_v1",
+    USER: "herbal_cbt_user_v1"
   };
 
   const CIRCLED = ["", "①", "②", "③", "④", "⑤"];
 
   const state = {
-    view: "home", // 'home' | 'exam' | 'result'
+    view: "home", // 'home' | 'exam' | 'result' | 'admin'
     examFilter: "all",
     reviewFilter: "all",
+    user: null, // { name: string, id: string }
+    pendingStartExam: null, // 로그인 후 바로 시작할 시험
     customExams: [],
     history: [],
-    // 현재 응시 중인 시험 상태
     session: null,
     timerId: null,
-    // 마지막 채점 결과
     lastResult: null,
-    // CSV 모달 임시 파싱 데이터
-    pendingCsvQuestions: []
+    pendingCsvQuestions: [],
+    adminPassword: "",
+    adminRecords: []
   };
 
-  // DOM helpers
   const $ = (id) => document.getElementById(id);
 
+  function isBackendConfigured() {
+    return GAS_WEB_APP_URL && GAS_WEB_APP_URL.startsWith("https://script.google.com/");
+  }
+
   function loadStorage() {
+    try {
+      state.user = JSON.parse(localStorage.getItem(STORAGE_KEYS.USER) || "null");
+    } catch {
+      state.user = null;
+    }
     try {
       state.customExams = JSON.parse(localStorage.getItem(STORAGE_KEYS.CUSTOM_EXAMS) || "[]");
     } catch {
@@ -34,6 +47,28 @@
       state.history = JSON.parse(localStorage.getItem(STORAGE_KEYS.HISTORY) || "[]");
     } catch {
       state.history = [];
+    }
+  }
+
+  function saveUser() {
+    if (state.user) {
+      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(state.user));
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.USER);
+    }
+    updateUserHeaderUI();
+  }
+
+  function updateUserHeaderUI() {
+    const pill = $("user-profile-pill");
+    const loginBtn = $("btn-open-login");
+    if (state.user && state.user.name) {
+      $("user-display-name").textContent = `${state.user.name} (${state.user.id})`;
+      pill.classList.remove("hidden");
+      loginBtn.classList.add("hidden");
+    } else {
+      pill.classList.add("hidden");
+      loginBtn.classList.remove("hidden");
     }
   }
 
@@ -77,7 +112,7 @@
     clearTimeout(showToast._timer);
     showToast._timer = setTimeout(() => {
       el.classList.add("hidden");
-    }, 2400);
+    }, 2600);
   }
 
   function formatTime(totalSeconds) {
@@ -97,10 +132,9 @@
 
   function switchView(viewName) {
     state.view = viewName;
-    ["home", "exam", "result"].forEach((v) => {
+    ["home", "exam", "result", "admin"].forEach((v) => {
       $(`view-${v}`).classList.toggle("active", v === viewName);
     });
-    // CBT 시험 중에는 상단 공통 헤더 숨김
     $("main-header").classList.toggle("hidden", viewName === "exam");
     window.scrollTo({ top: 0, behavior: "instant" });
   }
@@ -114,9 +148,76 @@
   }
 
   function isAnyModalOpen() {
-    return ["modal-csv", "modal-submit", "modal-history"].some(
+    return ["modal-csv", "modal-submit", "modal-history", "modal-login", "modal-admin-auth"].some(
       (id) => !$(id).classList.contains("hidden")
     );
+  }
+
+  // ==================== BACKEND SYNC ====================
+  async function sendResultToBackend(result) {
+    const syncEl = $("result-sync-status");
+    if (!isBackendConfigured()) {
+      syncEl.textContent = "※ 서버 URL 미연동 상태 (로컬 브라우저에만 저장됨)";
+      syncEl.className = "sync-status-text text-muted";
+      return;
+    }
+
+    syncEl.textContent = "응시 결과를 관리자 서버로 전송하는 중...";
+    syncEl.className = "sync-status-text text-muted";
+
+    const payload = {
+      submittedAt: result.submittedAt,
+      userName: state.user ? state.user.name : "비로그인",
+      userId: state.user ? state.user.id : "-",
+      examId: result.exam.sourceExamId || result.exam.id,
+      examTitle: result.exam.title,
+      score: result.score,
+      correctCount: result.correctCount,
+      total: result.total,
+      isPassed: result.isPassed,
+      elapsedSeconds: result.elapsedSeconds,
+      subjectStats: result.subjectStats.map((s) => ({
+        subject: s.subject,
+        correct: s.correct,
+        total: s.total,
+        pct: s.pct
+      })),
+      questionResults: result.details.map((d) => ({
+        num: d.number,
+        subject: d.question.subject || "일반",
+        stem: String(d.question.question || "").slice(0, 60),
+        userAnswer: d.userAnswer,
+        correctAnswer: d.question.answer || d.question.answerText || "",
+        isCorrect: d.isCorrect
+      }))
+    };
+
+    try {
+      await fetch(GAS_WEB_APP_URL, {
+        method: "POST",
+        mode: "no-cors",
+        headers: { "Content-Type": "text/plain;charset=utf-8" },
+        body: JSON.stringify(payload)
+      });
+      syncEl.textContent = `✓ ${payload.userName}(${payload.userId})님의 성적이 관리자 통계에 자동 등록되었습니다.`;
+      syncEl.className = "sync-status-text text-success";
+    } catch (err) {
+      syncEl.textContent = "⚠ 네트워크 오류로 서버 전송에 실패했습니다. (로컬 기록은 보존됨)";
+      syncEl.className = "sync-status-text text-danger";
+    }
+  }
+
+  async function fetchAdminRecords(password) {
+    if (!isBackendConfigured()) {
+      throw new Error("app.js 상단의 GAS_WEB_APP_URL을 먼저 설정해 주세요.");
+    }
+    const url = `${GAS_WEB_APP_URL}?pw=${encodeURIComponent(password)}&t=${Date.now()}`;
+    const res = await fetch(url);
+    const data = await res.json();
+    if (data.status !== "ok") {
+      throw new Error(data.message || "데이터를 불러오지 못했습니다.");
+    }
+    return data.records || [];
   }
 
   // ==================== HOME VIEW ====================
@@ -216,14 +317,26 @@
   }
 
   // ==================== CBT EXAM VIEW ====================
+  function requestStartExam(exam) {
+    if (!state.user || !state.user.name) {
+      state.pendingStartExam = exam;
+      $("login-user-name").value = "";
+      $("login-user-id").value = "";
+      openModal("modal-login");
+      setTimeout(() => $("login-user-name").focus(), 50);
+      return;
+    }
+    startExam(exam);
+  }
+
   function startExam(exam) {
     stopTimer();
     state.session = {
       exam,
       currentIndex: 0,
-      answers: {}, // { [questionId]: 1..5 }
+      answers: {},
       flags: new Set(),
-      eliminated: {}, // { [questionId]: Set<number> }
+      eliminated: {},
       totalSeconds: (exam.timeLimitMinutes || 20) * 60,
       remainingSeconds: (exam.timeLimitMinutes || 20) * 60,
       startedAt: Date.now()
@@ -596,10 +709,7 @@
     stopTimer();
     closeModal("modal-submit");
 
-    const elapsedSeconds = Math.max(
-      1,
-      s.totalSeconds - s.remainingSeconds
-    );
+    const elapsedSeconds = Math.max(1, s.totalSeconds - s.remainingSeconds);
     const submittedAt = new Date().toLocaleString("ko-KR");
 
     const result = buildResultObject({
@@ -614,7 +724,6 @@
     state.session = null;
     state.reviewFilter = "all";
 
-    // 응시 기록 저장 (상세 오답·체크 재확인이 가능하도록 답안/체크 정보 함께 저장)
     const isBuiltinSource =
       (s.exam.category === "builtin" || s.exam.category === "moonyaksa") &&
       !String(s.exam.id || "").startsWith("retry-");
@@ -623,6 +732,8 @@
       examId: s.exam.sourceExamId || s.exam.id,
       sessionFilter: s.exam.sessionFilter || null,
       examTitle: result.exam.title,
+      userName: state.user ? state.user.name : "",
+      userId: state.user ? state.user.id : "",
       score: result.score,
       passScore: result.passScore,
       correctCount: result.correctCount,
@@ -636,7 +747,6 @@
       flags: Array.from(s.flags)
     };
 
-    // 기본 기출이 아닌 경우(CSV 제작/오답 복습)는 문항 스냅샷도 보관해 언제든 재확인 가능
     if (!isBuiltinSource) {
       historyEntry.questionsSnapshot = s.exam.questions;
       historyEntry.timeLimitMinutes = s.exam.timeLimitMinutes || 30;
@@ -647,6 +757,13 @@
 
     renderResultView();
     switchView("result");
+
+    if (!String(result.exam.id || "").startsWith("retry-")) {
+      sendResultToBackend(result);
+    } else {
+      $("result-sync-status").textContent = "※ 오답 복습 모드는 관리자 통계에 중복 합산되지 않습니다.";
+      $("result-sync-status").className = "sync-status-text text-muted";
+    }
   }
 
   function exportResultQuestions(mode) {
@@ -733,10 +850,8 @@
     });
 
     state.lastResult = result;
-    state.reviewFilter = "wrong"; // 과거 기록 재확인 시 바로 틀린 문제부터 보기 편하게
-    if (result.wrongCount === 0) {
-      state.reviewFilter = "all";
-    }
+    state.reviewFilter = result.wrongCount === 0 ? "all" : "wrong";
+    $("result-sync-status").textContent = "";
 
     closeModal("modal-history");
     renderResultView();
@@ -758,7 +873,8 @@
     }
 
     $("result-exam-title").textContent = r.exam.title;
-    $("result-meta-info").textContent = `응시 일시: ${r.submittedAt} · 총 ${r.total}문항 (5지선다형 CBT)`;
+    const userLabel = state.user ? `응시자: ${state.user.name}(${state.user.id}) · ` : "";
+    $("result-meta-info").textContent = `${userLabel}응시 일시: ${r.submittedAt} · 총 ${r.total}문항`;
     $("result-score").textContent = String(r.score);
     $("result-ratio").textContent = `${r.correctCount} / ${r.total} 정답`;
 
@@ -767,7 +883,6 @@
     $("stat-unanswered").textContent = `${r.unansweredCount}문항`;
     $("stat-duration").textContent = formatTime(r.elapsedSeconds);
 
-    // 과목별 성적
     $("subject-breakdown").innerHTML = r.subjectStats
       .map(
         (st) => `
@@ -785,28 +900,21 @@
       )
       .join("");
 
-    // 오답만 다시 풀기 버튼 활성화 여부
     $("btn-retry-wrong").disabled = r.wrongCount === 0;
 
-    // CSV 다운로드 버튼 문항 수 표시 및 활성화
     const wrongCnt = r.details.filter((d) => !d.isCorrect).length;
     const flaggedCnt = r.details.filter((d) => d.isFlagged).length;
     const bothCnt = r.details.filter((d) => !d.isCorrect || d.isFlagged).length;
 
-    const btnWrongCsv = $("btn-export-wrong-csv");
-    const btnFlaggedCsv = $("btn-export-flagged-csv");
-    const btnBothCsv = $("btn-export-both-csv");
+    $("btn-export-wrong-csv").textContent = `오답 CSV 다운로드 (${wrongCnt})`;
+    $("btn-export-wrong-csv").disabled = wrongCnt === 0;
 
-    btnWrongCsv.textContent = `오답 CSV 다운로드 (${wrongCnt})`;
-    btnWrongCsv.disabled = wrongCnt === 0;
+    $("btn-export-flagged-csv").textContent = `체크한 문항 CSV 다운로드 (${flaggedCnt})`;
+    $("btn-export-flagged-csv").disabled = flaggedCnt === 0;
 
-    btnFlaggedCsv.textContent = `체크한 문항 CSV 다운로드 (${flaggedCnt})`;
-    btnFlaggedCsv.disabled = flaggedCnt === 0;
+    $("btn-export-both-csv").textContent = `오답 + 체크 CSV 다운로드 (${bothCnt})`;
+    $("btn-export-both-csv").disabled = bothCnt === 0;
 
-    btnBothCsv.textContent = `오답 + 체크 CSV 다운로드 (${bothCnt})`;
-    btnBothCsv.disabled = bothCnt === 0;
-
-    // 리뷰 탭 초기화
     document.querySelectorAll("#review-filter-tabs .tab-btn").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.review === state.reviewFilter);
     });
@@ -921,6 +1029,168 @@
       .join("");
   }
 
+  // ==================== ADMIN DASHBOARD VIEW ====================
+  function renderAdminDashboard() {
+    const records = state.adminRecords;
+    const selectEl = $("admin-exam-filter");
+    const currentFilter = selectEl.value || "all";
+
+    const examTitles = [...new Set(records.map((r) => r.examTitle).filter(Boolean))];
+    selectEl.innerHTML =
+      `<option value="all">전체 모의고사 통합 (${records.length}건)</option>` +
+      examTitles
+        .map(
+          (title) =>
+            `<option value="${escapeHtml(title)}" ${title === currentFilter ? "selected" : ""}>${escapeHtml(title)}</option>`
+        )
+        .join("");
+
+    const filtered =
+      currentFilter === "all"
+        ? records
+        : records.filter((r) => r.examTitle === currentFilter);
+
+    const count = filtered.length;
+    if (count === 0) {
+      $("admin-stat-count").textContent = "0건";
+      $("admin-stat-avg").textContent = "0.0점";
+      $("admin-stat-minmax").textContent = "- / -";
+      $("admin-stat-passrate").textContent = "0%";
+    } else {
+      const scores = filtered.map((r) => r.score);
+      const sum = scores.reduce((a, b) => a + b, 0);
+      const avg = (sum / count).toFixed(1);
+      const max = Math.max(...scores);
+      const min = Math.min(...scores);
+      const passCount = filtered.filter((r) => r.isPassed).length;
+      const passRate = Math.round((passCount / count) * 100);
+
+      $("admin-stat-count").textContent = `${count}건`;
+      $("admin-stat-avg").textContent = `${avg}점`;
+      $("admin-stat-minmax").textContent = `${max}점 / ${min}점`;
+      $("admin-stat-passrate").textContent = `${passRate}% (${passCount}/${count})`;
+    }
+
+    const wrongRateContainer = $("admin-wrong-rate-list");
+    if (currentFilter === "all" && examTitles.length > 1) {
+      wrongRateContainer.innerHTML = `
+        <div class="empty-state" style="padding: 24px;">
+          우측 상단 필터에서 <strong>특정 모의고사</strong>를 선택하면 해당 시험의 문항별 오답률 순위가 표시됩니다.
+        </div>
+      `;
+    } else {
+      const qStatsMap = new Map();
+      filtered.forEach((rec) => {
+        (rec.questionResults || []).forEach((qr) => {
+          const key = `${qr.num}__${qr.stem}`;
+          if (!qStatsMap.has(key)) {
+            qStatsMap.set(key, {
+              num: qr.num,
+              subject: qr.subject || "일반",
+              stem: qr.stem || `${qr.num}번 문항`,
+              attempts: 0,
+              wrong: 0
+            });
+          }
+          const item = qStatsMap.get(key);
+          item.attempts += 1;
+          if (!qr.isCorrect) item.wrong += 1;
+        });
+      });
+
+      const qList = Array.from(qStatsMap.values())
+        .map((item) => ({
+          ...item,
+          wrongRate: item.attempts > 0 ? Math.round((item.wrong / item.attempts) * 100) : 0
+        }))
+        .sort((a, b) => b.wrongRate - a.wrongRate || a.num - b.num);
+
+      if (qList.length === 0) {
+        wrongRateContainer.innerHTML = `<div class="empty-state" style="padding: 24px;">집계된 문항 풀이 데이터가 없습니다.</div>`;
+      } else {
+        wrongRateContainer.innerHTML = qList
+          .slice(0, 30)
+          .map(
+            (q) => `
+            <div class="wrong-rate-row">
+              <div class="wrong-rate-info">
+                <span class="q-subject-pill">${escapeHtml(q.subject)}</span>
+                <strong>${q.num}번</strong>
+                <span class="wrong-rate-stem">${escapeHtml(q.stem)}</span>
+              </div>
+              <div class="wrong-rate-bar-wrap">
+                <div class="bar-track">
+                  <div class="bar-fill ${q.wrongRate >= 50 ? "low" : ""}" style="width: ${q.wrongRate}%"></div>
+                </div>
+                <span class="wrong-rate-pct ${q.wrongRate >= 50 ? "text-danger" : ""}">
+                  오답률 ${q.wrongRate}% (${q.wrong}/${q.attempts}명)
+                </span>
+              </div>
+            </div>
+          `
+          )
+          .join("");
+      }
+    }
+
+    const tbody = $("admin-records-tbody");
+    if (filtered.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="7" style="text-align:center; padding:24px; color:var(--text-muted);">응시 기록이 없습니다.</td></tr>`;
+    } else {
+      tbody.innerHTML = [...filtered]
+        .reverse()
+        .map(
+          (r) => `
+          <tr>
+            <td>${escapeHtml(r.submittedAt)}</td>
+            <td><strong>${escapeHtml(r.userName)}</strong></td>
+            <td>${escapeHtml(r.userId)}</td>
+            <td>${escapeHtml(r.examTitle)}</td>
+            <td><strong>${r.score}점</strong></td>
+            <td>${r.correctCount} / ${r.total}</td>
+            <td>
+              <span class="review-status ${r.isPassed ? "correct" : "wrong"}">
+                ${r.isPassed ? "합격" : "불합격"}
+              </span>
+            </td>
+          </tr>
+        `
+        )
+        .join("");
+    }
+  }
+
+  function exportAdminCsv() {
+    if (!state.adminRecords.length) {
+      showToast("내보낼 응시 데이터가 없습니다.");
+      return;
+    }
+    const headers = ["응시일시", "이름", "학번_아이디", "모의고사명", "점수", "정답수", "전체문항수", "합격여부", "소요시간(초)"];
+    const lines = [headers.join(",")];
+    state.adminRecords.forEach((r) => {
+      const row = [
+        r.submittedAt,
+        r.userName,
+        r.userId,
+        r.examTitle,
+        r.score,
+        r.correctCount,
+        r.total,
+        r.isPassed ? "합격" : "불합격",
+        r.elapsedSeconds
+      ].map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`);
+      lines.push(row.join(","));
+    });
+
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `CBT_전체응시결과_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  }
+
   // ==================== CSV IMPORT MODAL ====================
   function resetCsvModal() {
     state.pendingCsvQuestions = [];
@@ -963,7 +1233,6 @@
         return;
       }
 
-      // 기본 제한시간 추천 (문항당 약 1분, 최소 5분)
       $("csv-exam-minutes").value = String(Math.max(5, questions.length));
 
       feedback.classList.add("success");
@@ -1021,7 +1290,7 @@
     showToast(`"${title}" 모의고사가 생성되었습니다.`);
 
     if (andStart) {
-      startExam(newExam);
+      requestStartExam(newExam);
     }
   }
 
@@ -1071,13 +1340,11 @@
       return;
     }
 
-    // Ctrl/Cmd/Alt 조합키(예: Cmd+F, Cmd+R 등)는 브라우저 기본 동작 유지
     if (e.ctrlKey || e.metaKey || e.altKey) return;
 
     const tag = (e.target && e.target.tagName) || "";
     if (tag === "INPUT" || tag === "TEXTAREA") return;
 
-    // 숫자 1~5 (상단 숫자키 & 넘패드 & 한영 입력 상태 모두 지원)
     if (e.code && /^Digit[1-5]$/.test(e.code)) {
       e.preventDefault();
       selectChoice(Number(e.code.replace("Digit", "")));
@@ -1094,14 +1361,12 @@
       return;
     }
 
-    // 스페이스바: 다음 문제로 이동 (마지막 문항에서는 답안 제출 확인)
     if (e.code === "Space" || e.key === " ") {
       e.preventDefault();
       handleNextOrSubmit();
       return;
     }
 
-    // 좌/우 방향키: 이전/다음 문항
     if (e.code === "ArrowRight" || e.key === "ArrowRight") {
       e.preventDefault();
       if (state.session.currentIndex < state.session.exam.questions.length - 1) {
@@ -1117,7 +1382,6 @@
       return;
     }
 
-    // F키: 다시 보기 체크 (한글 입력 상태 'ㄹ' 포함하여 물리 키 코드 KeyF로 인식)
     if (e.code === "KeyF" || e.key === "f" || e.key === "F" || e.key === "ㄹ") {
       e.preventDefault();
       toggleFlagCurrent();
@@ -1126,10 +1390,104 @@
 
   // ==================== EVENT BINDINGS ====================
   function bindEvents() {
-    // 브랜드 홈 이동
     $("brand-home").addEventListener("click", () => {
       switchView("home");
     });
+
+    // 로그인 / 로그아웃
+    $("btn-open-login").addEventListener("click", () => {
+      state.pendingStartExam = null;
+      openModal("modal-login");
+      setTimeout(() => $("login-user-name").focus(), 50);
+    });
+
+    $("btn-logout").addEventListener("click", () => {
+      state.user = null;
+      saveUser();
+      showToast("응시자 정보가 해제되었습니다.");
+    });
+
+    $("login-form").addEventListener("submit", (e) => {
+      e.preventDefault();
+      const name = $("login-user-name").value.trim();
+      const id = $("login-user-id").value.trim();
+      if (!name || !id) return;
+
+      state.user = { name, id };
+      saveUser();
+      closeModal("modal-login");
+      showToast(`${name}(${id})님 환영합니다!`);
+
+      if (state.pendingStartExam) {
+        const nextExam = state.pendingStartExam;
+        state.pendingStartExam = null;
+        startExam(nextExam);
+      }
+    });
+
+    // 관리자 통계 진입
+    $("btn-open-admin").addEventListener("click", async () => {
+      if (state.adminPassword) {
+        try {
+          showToast("최신 응시 데이터를 불러오는 중...");
+          state.adminRecords = await fetchAdminRecords(state.adminPassword);
+          renderAdminDashboard();
+          switchView("admin");
+          return;
+        } catch {
+          state.adminPassword = "";
+        }
+      }
+      $("admin-auth-error").classList.add("hidden");
+      $("admin-password-input").value = "";
+      openModal("modal-admin-auth");
+      setTimeout(() => $("admin-password-input").focus(), 50);
+    });
+
+    $("admin-auth-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pw = $("admin-password-input").value.trim();
+      if (!pw) return;
+
+      const btn = $("btn-admin-auth-submit");
+      const errBox = $("admin-auth-error");
+      btn.disabled = true;
+      btn.textContent = "조회 중...";
+      errBox.classList.add("hidden");
+
+      try {
+        const records = await fetchAdminRecords(pw);
+        state.adminPassword = pw;
+        state.adminRecords = records;
+        closeModal("modal-admin-auth");
+        renderAdminDashboard();
+        switchView("admin");
+      } catch (err) {
+        errBox.textContent = err.message;
+        errBox.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "통계 조회";
+      }
+    });
+
+    $("admin-exam-filter").addEventListener("change", () => {
+      renderAdminDashboard();
+    });
+
+    $("btn-admin-refresh").addEventListener("click", async () => {
+      if (!state.adminPassword) return;
+      try {
+        showToast("데이터를 새로고침하는 중...");
+        state.adminRecords = await fetchAdminRecords(state.adminPassword);
+        renderAdminDashboard();
+        showToast("최신 통계로 업데이트되었습니다.");
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    $("btn-admin-export-csv").addEventListener("click", exportAdminCsv);
 
     // 시험 필터 탭
     $("exam-filter-tabs").addEventListener("click", (e) => {
@@ -1154,7 +1512,7 @@
               .filter((q) => q.session === sessionFilter)
               .map((q, idx) => ({ ...q, id: idx + 1 }));
             const minutes = sessionFilter === 1 ? 120 : 90;
-            startExam({
+            requestStartExam({
               ...exam,
               sourceExamId: exam.id,
               sessionFilter,
@@ -1163,7 +1521,7 @@
               questions: filteredQuestions
             });
           } else {
-            startExam(exam);
+            requestStartExam(exam);
           }
         }
         return;
@@ -1186,7 +1544,7 @@
       const btn = e.target.closest(".choice-item");
       if (!btn) return;
       selectChoice(Number(btn.dataset.choice));
-      btn.blur(); // 이후 Spacebar가 버튼을 재클릭하지 않도록 포커스 해제
+      btn.blur();
     });
     $("q-choices").addEventListener("contextmenu", (e) => {
       const btn = e.target.closest(".choice-item");
@@ -1253,7 +1611,7 @@
     });
 
     $("btn-retry-all").addEventListener("click", () => {
-      if (state.lastResult) startExam(state.lastResult.exam);
+      if (state.lastResult) requestStartExam(state.lastResult.exam);
     });
 
     $("btn-retry-wrong").addEventListener("click", () => {
@@ -1275,12 +1633,11 @@
 
     $("btn-result-home").addEventListener("click", () => switchView("home"));
 
-    // 오답 / 체크 문항 CSV 다운로드
     $("btn-export-wrong-csv").addEventListener("click", () => exportResultQuestions("wrong"));
     $("btn-export-flagged-csv").addEventListener("click", () => exportResultQuestions("flagged"));
     $("btn-export-both-csv").addEventListener("click", () => exportResultQuestions("both"));
 
-    // CSV 모달 열기 / 샘플 다운로드
+    // CSV 모달
     const openCsvFlow = () => {
       resetCsvModal();
       openModal("modal-csv");
@@ -1296,7 +1653,6 @@
       showToast("샘플 CSV 파일이 다운로드되었습니다.");
     });
 
-    // CSV 드래그 & 드롭 / 파일 선택
     const dropzone = $("csv-dropzone");
     const fileInput = $("csv-file-input");
 
@@ -1350,7 +1706,7 @@
       }
     });
 
-    // 모달 닫기 버튼 및 배경 클릭
+    // 모달 닫기
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => closeModal(btn.dataset.closeModal));
     });
@@ -1360,12 +1716,12 @@
       });
     });
 
-    // 전역 키보드 단축키
     window.addEventListener("keydown", handleKeydown);
   }
 
   function init() {
     loadStorage();
+    updateUserHeaderUI();
     updateHistoryBadge();
     renderExamList();
     bindEvents();
