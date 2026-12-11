@@ -339,6 +339,7 @@ kbd {
   border-radius: var(--radius-sm);
   padding: 3px;
   gap: 2px;
+  flex-wrap: wrap;
 }
 
 .tab-btn {
@@ -408,6 +409,11 @@ kbd {
 .exam-badge.moonyaksa {
   background: #e0e7ff;
   color: #3730a3;
+}
+
+.exam-badge.killcam {
+  background: #fee2e2;
+  color: #b91c1c;
 }
 
 .short-answer-box {
