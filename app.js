@@ -1,7 +1,6 @@
 (function () {
   // ★ 발급받은 Google Apps Script 웹 앱 URL을 아래에 붙여넣으세요.
-  const GAS_WEB_APP_URL = "https://script.googleusercontent.com/macros/echo?user_content_key=AYwcFuqCc6BxTT1yAMff9wberniJmAlPgQvOQBxdG-L5gXJzngI530H_uB5ZKn3Ux0yoFEPLOlOfunJ2yoN9r7dqj0C8MfcSkUSzzFnbmiaS3nW-D34k1dVWPTerPp-5aWpXruonESfGr0ylfMQc07Xv7uzCMigIIQQAi6sAV9cEQQ3375m2l3Y6Gr9tttHlAY8OBLTnNbdDvYi5HGgIiEsNG5eKg3TFb-j6ECi45FzAyP8PSupjVAs37C8IUP1Emg0VTAq1bnx8jAbxndxOt6hgQ50d87d-jg&lib=MVOTYt_HlOFufh4HdQZSQFs5yJYWLptE4";
-
+const GAS_WEB_APP_URL = "https://script.google.com/macros/s/AKfycbw-zFY1Ebs4h7KNHSlKEgk0PS6FMHnhXFYdRFRN5Odt-NJe7VuNB4GOSKZ9fppYbIYx/exec";
   const STORAGE_KEYS = {
     CUSTOM_EXAMS: "herbal_cbt_custom_exams_v1",
     HISTORY: "herbal_cbt_history_v1",
